@@ -1,0 +1,62 @@
+# OrgFeeSystem Web — full stack in three containers:
+#   db      : MariaDB (same database engine XAMPP ships)
+#   server  : Express REST API (port 4000)
+#   client  : nginx serving the built React app (port 8080) + proxying /api
+#
+# First run: docker compose up -d --build
+# The database/schema_3nf.sql file is imported automatically on first start.
+#
+# Put a .env file next to this docker-compose.yml (see .env.example) to
+# override the values below without editing this file.
+
+services:
+  db:
+    image: mariadb:10.11
+    container_name: orgfee-db
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-orgfee_root_secret}
+      MARIADB_DATABASE: ${DB_NAME:-school_org_3nf}
+    volumes:
+      - db_data:/var/lib/mysql
+      # Imported automatically the FIRST time the database volume is created.
+      - ./database/schema_3nf.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  server:
+    build: ./server
+    container_name: orgfee-server
+    environment:
+      PORT: "4000"
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_USER: root
+      DB_PASSWORD: ${MARIADB_ROOT_PASSWORD:-orgfee_root_secret}
+      DB_NAME: ${DB_NAME:-school_org_3nf}
+      JWT_SECRET: ${JWT_SECRET:-change-me-to-a-long-random-secret-string}
+      JWT_EXPIRES_HOURS: "12"
+      SUPERADMIN_USERNAME: ${SUPERADMIN_USERNAME:-administrator}
+      SUPERADMIN_PASSWORD: ${SUPERADMIN_PASSWORD:-admin123}
+      CLIENT_ORIGINS: ""
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "4000:4000"   # handy for testing the API directly (optional)
+    restart: unless-stopped
+
+  client:
+    build: ./client
+    container_name: orgfee-client
+    depends_on:
+      - server
+    ports:
+      - "8080:80"     # open http://localhost:8080 in the browser
+    restart: unless-stopped
+
+volumes:
+  db_data:
